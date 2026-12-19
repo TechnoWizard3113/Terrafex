@@ -1,0 +1,41 @@
+{
+	"schemaVersion": 1,
+	"id": "terrafex",
+	"version": "${version}",
+	"name": "Terrafex",
+	"description": "This is an example description! Tell everyone what your mod is about!",
+	"authors": [
+		"Me!"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/FabricMC/fabric-example-mod"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/terrafex/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.terrafex.terrafexmod.Terrafex"
+		],
+		"client": [
+			"com.terrafex.terrafexmod.client.TerrafexClient"
+		],
+		"fabric-datagen": [
+			"com.terrafex.terrafexmod.client.TerrafexDataGenerator"
+		]
+	},
+	"mixins": [
+		"terrafex.mixins.json",
+		{
+			"config": "terrafex.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

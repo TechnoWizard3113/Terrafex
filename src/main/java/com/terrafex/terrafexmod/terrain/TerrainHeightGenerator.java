@@ -5,6 +5,8 @@ import com.terrafex.terrafexmod.boundary.WorldBoundaryZone;
 import com.terrafex.terrafexmod.config.WorldConfig;
 import com.terrafex.terrafexmod.geography.CoastlineGenerator;
 import com.terrafex.terrafexmod.geography.GeographicRegion;
+import com.terrafex.terrafexmod.mountains.MountainRangeGenerator;
+import com.terrafex.terrafexmod.mountains.MountainTerrainGenerator;
 
 import java.util.List;
 import java.util.OptionalInt;
@@ -14,6 +16,8 @@ public final class TerrainHeightGenerator {
     public static final int SEA_LEVEL = 63;
 
     private static final double MAX_LAND_ELEVATION = 210.0;
+    private static final double MAX_MOUNTAIN_RISE = 90.0;
+    private static final int MAX_SURFACE_HEIGHT = 300;
 
     private static final long TERRAIN_NOISE_SALT =
             0xC2B2AE3D27D4EB4FL;
@@ -21,10 +25,11 @@ public final class TerrainHeightGenerator {
     private final long seed;
 
     private final List<GeographicRegion> continents;
+    private final List<GeographicRegion> mountainRanges;
 
     private final WorldBoundaryCalculator boundaryCalculator;
-
     private final CoastlineGenerator coastlineGenerator;
+    private final MountainTerrainGenerator mountainTerrainGenerator;
 
     private final int spawnX;
     private final int spawnZ;
@@ -48,6 +53,7 @@ public final class TerrainHeightGenerator {
         }
 
         this.seed = config.seed();
+
         this.continents = List.copyOf(continents);
 
         this.spawnX = spawnX;
@@ -60,6 +66,15 @@ public final class TerrainHeightGenerator {
         );
 
         this.coastlineGenerator = new CoastlineGenerator();
+
+        MountainRangeGenerator rangeGenerator =
+                new MountainRangeGenerator(config);
+
+        this.mountainRanges =
+                rangeGenerator.generate(this.continents);
+
+        this.mountainTerrainGenerator =
+                new MountainTerrainGenerator();
     }
 
     public OptionalInt surfaceHeightAt(
@@ -103,13 +118,22 @@ public final class TerrainHeightGenerator {
             return OptionalInt.of(SEA_LEVEL);
         }
 
-        double strength = Math.min(1.0, maximumLandStrength);
+        double strength =
+                Math.min(1.0, maximumLandStrength);
 
-        double smoothedStrength =
-                strength * strength * (3.0 - 2.0 * strength);
+        double smoothedStrength = smooth(strength);
 
-        double baseElevation = MAX_LAND_ELEVATION
-                * Math.pow(smoothedStrength, 0.72);
+        double baseElevation =
+                MAX_LAND_ELEVATION
+                        * Math.pow(smoothedStrength, 0.72);
+
+        double mountainStrength =
+                calculateMountainStrength(localX, localZ);
+
+        double mountainElevation =
+                MAX_MOUNTAIN_RISE
+                        * mountainStrength
+                        * smoothedStrength;
 
         double terrainNoise = fractalNoise(
                 localX / 400.0,
@@ -122,12 +146,42 @@ public final class TerrainHeightGenerator {
 
         double elevation = Math.max(
                 0.0,
-                baseElevation + relief
+                baseElevation
+                        + mountainElevation
+                        + relief
         );
 
+        int surfaceHeight = SEA_LEVEL
+                + (int) Math.round(elevation);
+
         return OptionalInt.of(
-                SEA_LEVEL + (int) Math.round(elevation)
+                Math.min(MAX_SURFACE_HEIGHT, surfaceHeight)
         );
+    }
+
+    private double calculateMountainStrength(
+            double x,
+            double z
+    ) {
+        double maximumStrength = 0.0;
+
+        for (GeographicRegion range : mountainRanges) {
+
+            double strength =
+                    mountainTerrainGenerator.elevationStrengthAt(
+                            range,
+                            x,
+                            z,
+                            seed
+                    );
+
+            maximumStrength = Math.max(
+                    maximumStrength,
+                    strength
+            );
+        }
+
+        return maximumStrength;
     }
 
     private static double fractalNoise(

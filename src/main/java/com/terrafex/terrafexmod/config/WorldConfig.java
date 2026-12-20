@@ -6,6 +6,8 @@ public record WorldConfig(
 
         double oceanCoverage,
         int continentCount,
+        ContinentalDistribution continentalDistribution,
+        WorldBoundaryConfig boundaryConfig,
         double islandFrequency,
 
         double mountainCoverage,
@@ -29,6 +31,18 @@ public record WorldConfig(
         if (continentCount < 1) {
             throw new IllegalArgumentException(
                     "Continent count must be at least 1."
+            );
+        }
+
+        if (continentalDistribution == null) {
+            throw new IllegalArgumentException(
+                    "Continental distribution cannot be null."
+            );
+        }
+
+        if (boundaryConfig == null) {
+            throw new IllegalArgumentException(
+                    "World boundary configuration cannot be null."
             );
         }
 
@@ -62,6 +76,8 @@ public record WorldConfig(
                 seed,
                 55.0,
                 5,
+                ContinentalDistribution.HYBRID,
+                WorldBoundaryConfig.defaultConfig(),
                 20.0,
                 12.0,
                 35.0,

@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.climate;
 
 import com.terrafex.terrafexmod.config.WorldConfig;

@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.mountains;
 
 import com.terrafex.terrafexmod.geography.GeographicRegion;

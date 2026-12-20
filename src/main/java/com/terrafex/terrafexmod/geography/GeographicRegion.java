@@ -54,7 +54,8 @@ public record GeographicRegion(
         INLAND_SEA,
         DESERT_BASIN,
         PLATEAU,
-        ARCHIPELAGO
+        ARCHIPELAGO,
+        LAKE
     }
 
     public boolean contains(double x, double z) {

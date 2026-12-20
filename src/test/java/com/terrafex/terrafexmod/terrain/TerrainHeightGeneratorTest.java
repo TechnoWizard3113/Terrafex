@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.terrain;
 
 import com.terrafex.terrafexmod.config.ContinentalDistribution;

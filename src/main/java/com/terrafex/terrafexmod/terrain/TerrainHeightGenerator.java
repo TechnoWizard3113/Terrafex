@@ -11,7 +11,7 @@ import com.terrafex.terrafexmod.mountains.MountainTerrainGenerator;
 import java.util.List;
 import java.util.OptionalInt;
 
-public final class TerrainHeightGenerator {
+public final class TerrainHeightGenerator implements TerrainHeightSampler {
 
     public static final int SEA_LEVEL = 63;
 

@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.climate;
 
 public record ClimateData(

@@ -1,9 +1,9 @@
-
 package com.terrafex.terrafexmod.terrain;
 
 import com.terrafex.terrafexmod.boundary.WorldBoundaryCalculator;
 import com.terrafex.terrafexmod.boundary.WorldBoundaryZone;
 import com.terrafex.terrafexmod.config.WorldConfig;
+import com.terrafex.terrafexmod.geography.CoastlineGenerator;
 import com.terrafex.terrafexmod.geography.GeographicRegion;
 
 import java.util.List;
@@ -15,9 +15,6 @@ public final class TerrainHeightGenerator {
 
     private static final double MAX_LAND_ELEVATION = 210.0;
 
-    private static final long COAST_NOISE_SALT =
-            0x9E3779B97F4A7C15L;
-
     private static final long TERRAIN_NOISE_SALT =
             0xC2B2AE3D27D4EB4FL;
 
@@ -26,6 +23,8 @@ public final class TerrainHeightGenerator {
     private final List<GeographicRegion> continents;
 
     private final WorldBoundaryCalculator boundaryCalculator;
+
+    private final CoastlineGenerator coastlineGenerator;
 
     private final int spawnX;
     private final int spawnZ;
@@ -59,6 +58,8 @@ public final class TerrainHeightGenerator {
                 spawnX,
                 spawnZ
         );
+
+        this.coastlineGenerator = new CoastlineGenerator();
     }
 
     public OptionalInt surfaceHeightAt(
@@ -82,29 +83,15 @@ public final class TerrainHeightGenerator {
 
         double maximumLandStrength = 0.0;
 
-        double coastNoise = fractalNoise(
-                localX / 2800.0,
-                localZ / 2800.0,
-                seed ^ COAST_NOISE_SALT
-        );
-
         for (GeographicRegion continent : continents) {
 
-            if (continent.type()
-                    != GeographicRegion.RegionType.CONTINENT) {
-                continue;
-            }
-
-            double distance = normalizedDistance(
-                    continent,
-                    localX,
-                    localZ
-            );
-
-            double distortedDistance =
-                    distance + coastNoise * 0.045;
-
-            double landStrength = 1.0 - distortedDistance;
+            double landStrength =
+                    coastlineGenerator.landStrengthAt(
+                            continent,
+                            localX,
+                            localZ,
+                            seed
+                    );
 
             maximumLandStrength = Math.max(
                     maximumLandStrength,
@@ -140,29 +127,6 @@ public final class TerrainHeightGenerator {
 
         return OptionalInt.of(
                 SEA_LEVEL + (int) Math.round(elevation)
-        );
-    }
-
-    private static double normalizedDistance(
-            GeographicRegion region,
-            double x,
-            double z
-    ) {
-        double dx = x - region.centerX();
-        double dz = z - region.centerZ();
-
-        double cos = Math.cos(region.rotation());
-        double sin = Math.sin(region.rotation());
-
-        double rotatedX = dx * cos + dz * sin;
-        double rotatedZ = -dx * sin + dz * cos;
-
-        double normalizedX = rotatedX / region.radiusX();
-        double normalizedZ = rotatedZ / region.radiusZ();
-
-        return Math.sqrt(
-                normalizedX * normalizedX
-                        + normalizedZ * normalizedZ
         );
     }
 

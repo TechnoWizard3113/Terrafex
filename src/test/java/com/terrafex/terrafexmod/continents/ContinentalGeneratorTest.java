@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.continents;
 
 import com.terrafex.terrafexmod.config.ContinentalDistribution;

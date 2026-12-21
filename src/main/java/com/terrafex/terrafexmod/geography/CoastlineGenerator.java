@@ -1,4 +1,3 @@
-
 package com.terrafex.terrafexmod.geography;
 
 public final class CoastlineGenerator {

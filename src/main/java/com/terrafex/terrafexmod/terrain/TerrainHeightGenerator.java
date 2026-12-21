@@ -8,6 +8,7 @@ import com.terrafex.terrafexmod.geography.GeographicRegion;
 import com.terrafex.terrafexmod.mountains.MountainRangeGenerator;
 import com.terrafex.terrafexmod.mountains.MountainTerrainGenerator;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -15,12 +16,39 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
 
     public static final int SEA_LEVEL = 63;
 
-    private static final double MAX_LAND_ELEVATION = 210.0;
-    private static final double MAX_MOUNTAIN_RISE = 90.0;
-    private static final int MAX_SURFACE_HEIGHT = 300;
+    private static final int MIN_LAND_HEIGHT = SEA_LEVEL + 3;
+    private static final int MAX_SURFACE_HEIGHT = 256;
 
-    private static final long TERRAIN_NOISE_SALT =
+    /*
+     * Broad continental terrain remains relatively low.
+     * Mountain ranges add their elevation separately.
+     */
+    private static final double BASE_LAND_RISE = 3.0;
+    private static final double COASTAL_ELEVATION_RISE = 8.0;
+
+    private static final double BROAD_RELIEF = 10.0;
+    private static final double REGIONAL_RELIEF = 5.0;
+    private static final double LOCAL_RELIEF = 2.5;
+    private static final double DETAIL_RELIEF = 1.0;
+
+    private static final double COASTAL_TRANSITION_STRENGTH = 0.45;
+
+    private static final double MAX_MOUNTAIN_RISE = 135.0;
+    private static final double MOUNTAIN_SHAPE_POWER = 1.25;
+
+    private static final double SPAWN_MOUNTAIN_CLEARANCE = 3000.0;
+
+    private static final long BROAD_NOISE_SALT =
+            0x9E3779B97F4A7C15L;
+
+    private static final long REGIONAL_NOISE_SALT =
             0xC2B2AE3D27D4EB4FL;
+
+    private static final long LOCAL_NOISE_SALT =
+            0x165667B19E3779F9L;
+
+    private static final long DETAIL_NOISE_SALT =
+            0xD6E8FEB86659FD93L;
 
     private final long seed;
 
@@ -52,6 +80,12 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
             );
         }
 
+        if (continents.stream().anyMatch(region -> region == null)) {
+            throw new IllegalArgumentException(
+                    "Continents cannot contain null regions."
+            );
+        }
+
         this.seed = config.seed();
 
         this.continents = List.copyOf(continents);
@@ -70,13 +104,18 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
         MountainRangeGenerator rangeGenerator =
                 new MountainRangeGenerator(config);
 
-        this.mountainRanges =
+        List<GeographicRegion> generatedRanges =
                 rangeGenerator.generate(this.continents);
+
+        this.mountainRanges = removeRangesNearSpawn(
+                generatedRanges
+        );
 
         this.mountainTerrainGenerator =
                 new MountainTerrainGenerator();
     }
 
+    @Override
     public OptionalInt surfaceHeightAt(
             int blockX,
             int blockZ
@@ -84,8 +123,10 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
         WorldBoundaryZone zone =
                 boundaryCalculator.classify(blockX, blockZ);
 
-        if (zone == WorldBoundaryZone.VANILLA
-                || zone == WorldBoundaryZone.OUTSIDE_WORLD) {
+        if (
+                zone == WorldBoundaryZone.VANILLA
+                        || zone == WorldBoundaryZone.OUTSIDE_WORLD
+        ) {
             return OptionalInt.empty();
         }
 
@@ -96,67 +137,131 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
         double localX = (double) blockX - spawnX;
         double localZ = (double) blockZ - spawnZ;
 
-        double maximumLandStrength = 0.0;
+        double landStrength = calculateLandStrength(
+                localX,
+                localZ
+        );
 
-        for (GeographicRegion continent : continents) {
-
-            double landStrength =
-                    coastlineGenerator.landStrengthAt(
-                            continent,
-                            localX,
-                            localZ,
-                            seed
-                    );
-
-            maximumLandStrength = Math.max(
-                    maximumLandStrength,
-                    landStrength
-            );
-        }
-
-        if (maximumLandStrength <= 0.0) {
+        if (landStrength <= 0.0) {
             return OptionalInt.of(SEA_LEVEL);
         }
 
-        double strength =
-                Math.min(1.0, maximumLandStrength);
+        double coastalTransition = smoothStep(
+                clamp(
+                        landStrength / COASTAL_TRANSITION_STRENGTH,
+                        0.0,
+                        1.0
+                )
+        );
 
-        double smoothedStrength = smooth(strength);
+        /*
+         * Continental land elevation no longer depends on distance
+         * from the center of the continent.
+         *
+         * Instead, broad and regional noise creates rolling
+         * lowlands, plateaus, and hills.
+         */
+        double broadNoise = valueNoise(
+                localX / 6500.0,
+                localZ / 6500.0,
+                seed ^ BROAD_NOISE_SALT
+        );
 
-        double baseElevation =
-                MAX_LAND_ELEVATION
-                        * Math.pow(smoothedStrength, 0.72);
+        double regionalNoise = valueNoise(
+                localX / 2400.0,
+                localZ / 2400.0,
+                seed ^ REGIONAL_NOISE_SALT
+        );
 
-        double mountainStrength =
-                calculateMountainStrength(localX, localZ);
+        double localNoise = valueNoise(
+                localX / 700.0,
+                localZ / 700.0,
+                seed ^ LOCAL_NOISE_SALT
+        );
+
+        double detailNoise = valueNoise(
+                localX / 180.0,
+                localZ / 180.0,
+                seed ^ DETAIL_NOISE_SALT
+        );
+
+        /*
+         * Terrain variation grows gradually away from the coastline.
+         * This avoids a sudden jump from sea level to a high plateau.
+         */
+        double reliefMultiplier =
+                0.25 + 0.75 * coastalTransition;
+
+        double terrainRelief =
+                (
+                        broadNoise * BROAD_RELIEF
+                                + regionalNoise * REGIONAL_RELIEF
+                                + localNoise * LOCAL_RELIEF
+                                + detailNoise * DETAIL_RELIEF
+                ) * reliefMultiplier;
+
+        double landElevation =
+                BASE_LAND_RISE
+                        + COASTAL_ELEVATION_RISE * coastalTransition
+                        + terrainRelief;
+
+        landElevation = Math.max(
+                3.0,
+                landElevation
+        );
+
+        /*
+         * Mountain elevation is an independent layer.
+         * The continental landmass itself stays relatively low.
+         */
+        double mountainStrength = calculateMountainStrength(
+                localX,
+                localZ
+        );
 
         double mountainElevation =
                 MAX_MOUNTAIN_RISE
-                        * mountainStrength
-                        * smoothedStrength;
+                        * Math.pow(
+                        mountainStrength,
+                        MOUNTAIN_SHAPE_POWER
+                );
 
-        double terrainNoise = fractalNoise(
-                localX / 400.0,
-                localZ / 400.0,
-                seed ^ TERRAIN_NOISE_SALT
-        );
-
-        double relief = terrainNoise
-                * (3.0 + 24.0 * smoothedStrength);
-
-        double elevation = Math.max(
-                0.0,
-                baseElevation
-                        + mountainElevation
-                        + relief
-        );
+        double totalElevation =
+                landElevation + mountainElevation;
 
         int surfaceHeight = SEA_LEVEL
-                + (int) Math.round(elevation);
+                + (int) Math.round(totalElevation);
 
-        return OptionalInt.of(
+        surfaceHeight = Math.max(
+                MIN_LAND_HEIGHT,
                 Math.min(MAX_SURFACE_HEIGHT, surfaceHeight)
         );
+
+        return OptionalInt.of(surfaceHeight);
+    }
+
+    private double calculateLandStrength(
+            double localX,
+            double localZ
+    ) {
+        double maximumStrength = 0.0;
+
+        for (GeographicRegion continent : continents) {
+
+            double strength = coastlineGenerator.landStrengthAt(
+                    continent,
+                    localX,
+                    localZ,
+                    seed
+            );
+
+            maximumStrength = Math.max(
+                    maximumStrength,
+                    strength
+            );
+        }
+
+        return clamp(maximumStrength, 0.0, 1.0);
     }
 
     private double calculateMountainStrength(
@@ -181,31 +286,60 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
             );
         }
 
-        return maximumStrength;
+        return clamp(maximumStrength, 0.0, 1.0);
     }
 
-    private static double fractalNoise(
-            double x,
-            double z,
-            long seed
+    /*
+     * Prevents a mountain range from occupying the protected
+     * starting area around world spawn.
+     *
+     * Coordinates in the geographical generators are relative
+     * to the world spawn.
+     */
+    private static List<GeographicRegion> removeRangesNearSpawn(
+            List<GeographicRegion> ranges
     ) {
-        double first = valueNoise(x, z, seed);
+        if (ranges == null || ranges.isEmpty()) {
+            return List.of();
+        }
 
-        double second = valueNoise(
-                x * 2.0,
-                z * 2.0,
-                seed + 0x9E3779B97F4A7C15L
-        );
+        List<GeographicRegion> filtered =
+                new ArrayList<>(ranges.size());
 
-        double third = valueNoise(
-                x * 4.0,
-                z * 4.0,
-                seed + 0xC2B2AE3D27D4EB4FL
-        );
+        for (GeographicRegion range : ranges) {
 
-        return first * 0.57
-                + second * 0.29
-                + third * 0.14;
+            double dx = -range.centerX();
+            double dz = -range.centerZ();
+
+            double cos = Math.cos(range.rotation());
+            double sin = Math.sin(range.rotation());
+
+            double rotatedX = dx * cos + dz * sin;
+            double rotatedZ = -dx * sin + dz * cos;
+
+            double protectedRadiusX =
+                    range.radiusX() + SPAWN_MOUNTAIN_CLEARANCE;
+
+            double protectedRadiusZ =
+                    range.radiusZ() + SPAWN_MOUNTAIN_CLEARANCE;
+
+            double normalizedX =
+                    rotatedX / protectedRadiusX;
+
+            double normalizedZ =
+                    rotatedZ / protectedRadiusZ;
+
+            double distance = Math.sqrt(
+                    normalizedX * normalizedX
+                            + normalizedZ * normalizedZ
+            );
+
+            if (distance > 1.0) {
+                filtered.add(range);
+            }
+        }
+
+        return List.copyOf(filtered);
     }
 
     private static double valueNoise(
@@ -233,7 +367,7 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
         return interpolate(top, bottom, tz);
     }
 
-    private static double latticeNoise(
+    private static long latticeNoise(
             long x,
             long z,
             long seed
@@ -252,11 +386,21 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
 
         value ^= value >>> 31;
 
-        return ((value >>> 11) * 0x1.0p-53) * 2.0 - 1.0;
+        return value;
+    }
+
+    private static double randomUnit(long value) {
+        return (value >>> 11) * 0x1.0p-53;
     }
 
     private static double smooth(double value) {
         return value * value * (3.0 - 2.0 * value);
+    }
+
+    private static double smoothStep(double value) {
+        double t = clamp(value, 0.0, 1.0);
+
+        return t * t * (3.0 - 2.0 * t);
     }
 
     private static double interpolate(
@@ -265,5 +409,16 @@ public final class TerrainHeightGenerator implements TerrainHeightSampler {
             double amount
     ) {
         return a + (b - a) * amount;
+    }
+
+    private static double clamp(
+            double value,
+            double minimum,
+            double maximum
+    ) {
+        return Math.max(
+                minimum,
+                Math.min(maximum, value)
+        );
     }
 }

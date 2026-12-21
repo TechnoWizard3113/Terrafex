@@ -4,14 +4,29 @@ import com.terrafex.terrafexmod.geography.GeographicRegion;
 
 public final class MountainTerrainGenerator {
 
-    private static final long COARSE_SALT =
+    private static final long RIDGE_WARP_SALT =
             0x9E3779B97F4A7C15L;
 
-    private static final long MEDIUM_SALT =
+    private static final long RIDGE_SHAPE_SALT =
             0xC2B2AE3D27D4EB4FL;
 
-    private static final long FINE_SALT =
+    private static final long REGIONAL_SALT =
             0x165667B19E3779F9L;
+
+    private static final long DETAIL_SALT =
+            0xD6E8FEB86659FD93L;
+
+    private static final double RIDGE_BAND_WIDTH = 0.17;
+
+    private static final double FOOTHILL_STRENGTH = 0.12;
+
+    private static final double RIDGE_STRENGTH = 0.88;
+
+    private static final double[] RIDGE_OFFSETS = {
+            -0.58,
+            0.0,
+            0.58
+    };
 
     public double elevationStrengthAt(
             GeographicRegion range,
@@ -31,8 +46,10 @@ public final class MountainTerrainGenerator {
             );
         }
 
-        if (range.type()
-                != GeographicRegion.RegionType.MOUNTAIN_RANGE) {
+        if (
+                range.type()
+                        != GeographicRegion.RegionType.MOUNTAIN_RANGE
+        ) {
             return 0.0;
         }
 
@@ -48,78 +65,188 @@ public final class MountainTerrainGenerator {
         double normalizedX = localX / range.radiusX();
         double normalizedZ = localZ / range.radiusZ();
 
-        double distance = Math.sqrt(
-                normalizedX * normalizedX
-                        + normalizedZ * normalizedZ
-        );
-
-        if (distance >= 1.0) {
+        if (
+                Math.abs(normalizedX) >= 1.0
+                        || Math.abs(normalizedZ) >= 1.0
+        ) {
             return 0.0;
         }
 
         long rangeSeed = worldSeed
-                ^ ((long) range.id() * COARSE_SALT);
+                ^ ((long) range.id() * RIDGE_WARP_SALT);
 
-        // Broad ridges with long, continuous shapes.
-        double coarseRidges = ridgeNoise(
-                localX / 850.0,
-                localZ / 230.0,
-                rangeSeed ^ COARSE_SALT
+        double longitudinalEnvelope = smoothStep(
+                clamp(1.0 - Math.abs(normalizedX), 0.0, 1.0)
         );
 
-        // Medium ridges create secondary peaks and valleys.
-        double mediumRidges = ridgeNoise(
-                localX / 400.0,
-                localZ / 110.0,
-                rangeSeed ^ MEDIUM_SALT
+        double transverseEnvelope = smoothStep(
+                clamp(1.0 - Math.abs(normalizedZ), 0.0, 1.0)
         );
 
-        // Fine ridges add smaller-scale geological variation.
-        double fineRidges = ridgeNoise(
-                localX / 160.0,
-                localZ / 55.0,
-                rangeSeed ^ FINE_SALT
+        double rangeEnvelope =
+                longitudinalEnvelope * transverseEnvelope;
+
+        if (rangeEnvelope <= 0.0) {
+            return 0.0;
+        }
+
+        double broadWarp = valueNoise(
+                localX / 1800.0,
+                localZ / 900.0,
+                rangeSeed ^ RIDGE_WARP_SALT
         );
 
-        double ridgeStructure =
-                coarseRidges * 0.50
-                        + mediumRidges * 0.30
-                        + fineRidges * 0.20;
-
-        // Make the range gradually disappear at its edges.
-        double rangeEnvelope = 1.0 - smooth(distance);
-
-        // Keep valleys lower than the ridges.
-        double valleyAndRidgeProfile =
-                0.12 + ridgeStructure * 0.88;
-
-        // Large-scale variation changes the relative height
-        // of different sections of the mountain range.
-        double regionalVariation = valueNoise(
-                localX / 1200.0,
-                localZ / 600.0,
-                rangeSeed ^ 0xD6E8FEB86659FD93L
+        double fineWarp = valueNoise(
+                localX / 650.0,
+                localZ / 450.0,
+                rangeSeed ^ DETAIL_SALT
         );
 
-        double regionalMultiplier =
-                0.80 + (regionalVariation + 1.0) * 0.10;
+        double ridgeWarp =
+                broadWarp * 0.12
+                        + fineWarp * 0.045;
+
+        double broadRegionalVariation = valueNoise(
+                localX / 1500.0,
+                localZ / 650.0,
+                rangeSeed ^ REGIONAL_SALT
+        );
+
+        double mediumVariation = valueNoise(
+                localX / 550.0,
+                localZ / 260.0,
+                rangeSeed ^ RIDGE_SHAPE_SALT
+        );
+
+        double fineVariation = valueNoise(
+                localX / 180.0,
+                localZ / 100.0,
+                rangeSeed ^ DETAIL_SALT
+        );
+
+        double peakVariation =
+                0.62
+                        + (broadRegionalVariation + 1.0) * 0.14
+                        + (mediumVariation + 1.0) * 0.07;
+
+        peakVariation = clamp(
+                peakVariation,
+                0.35,
+                1.0
+        );
+
+        double mainRidgeStrength = 0.0;
+
+        for (int i = 0; i < RIDGE_OFFSETS.length; i++) {
+
+            double ridgeOffset = RIDGE_OFFSETS[i];
+
+            double ridgeCenter =
+                    ridgeOffset + ridgeWarp;
+
+            double ridgeDistance = normalizedZ - ridgeCenter;
+
+            double normalizedRidgeDistance =
+                    ridgeDistance / RIDGE_BAND_WIDTH;
+
+            double ridgeBand = Math.exp(
+                    -normalizedRidgeDistance
+                            * normalizedRidgeDistance
+            );
+
+            long ridgeSeed = rangeSeed
+                    ^ ((long) i * RIDGE_SHAPE_SALT);
+
+            double longitudinalRidge = ridgeNoise(
+                    localX / 420.0,
+                    localX / 1050.0,
+                    ridgeSeed
+            );
+
+            double secondaryRidge = ridgeNoise(
+                    localX / 190.0,
+                    localX / 520.0,
+                    ridgeSeed ^ DETAIL_SALT
+            );
+
+            double ridgeTexture =
+                    longitudinalRidge * 0.72
+                            + secondaryRidge * 0.28;
+
+            double ridgeHeight =
+                    0.48 + ridgeTexture * 0.52;
+
+            double candidateStrength =
+                    ridgeBand
+                            * ridgeHeight
+                            * peakVariation;
+
+            mainRidgeStrength = Math.max(
+                    mainRidgeStrength,
+                    candidateStrength
+            );
+        }
+
+        /*
+         * Add smaller geological variation across the mountain
+         * system without turning the entire range into solid peaks.
+         */
+        double geologicalVariation =
+                0.5
+                        + 0.25 * broadRegionalVariation
+                        + 0.17 * mediumVariation
+                        + 0.08 * fineVariation;
+
+        geologicalVariation = clamp(
+                geologicalVariation,
+                0.15,
+                1.0
+        );
+
+        /*
+         * The foothill layer remains present between ridges,
+         * while the ridge layer creates the major elevation changes.
+         */
+        double foothills =
+                FOOTHILL_STRENGTH
+                        * transverseEnvelope;
+
+        double ridges =
+                RIDGE_STRENGTH
+                        * mainRidgeStrength;
+
+        double mountainProfile =
+                foothills + ridges;
 
         double strength =
                 rangeEnvelope
-                        * valleyAndRidgeProfile
-                        * regionalMultiplier;
+                        * mountainProfile
+                        * geologicalVariation;
 
         return clamp(strength, 0.0, 1.0);
     }
 
     private static double ridgeNoise(
             double x,
-            double z,
+            double secondaryX,
             long seed
     ) {
-        double noise = valueNoise(x, z, seed);
+        double first = valueNoise(
+                x,
+                secondaryX,
+                seed
+        );
 
-        return 1.0 - Math.abs(noise);
+        double second = valueNoise(
+                x * 1.8,
+                secondaryX * 1.6,
+                seed ^ REGIONAL_SALT
+        );
+
+        double combined =
+                first * 0.7 + second * 0.3;
+
+        return 1.0 - Math.abs(combined);
     }
 
     private static double valueNoise(
@@ -156,6 +283,7 @@ public final class MountainTerrainGenerator {
 
         value ^= x * 0x9E3779B97F4A7C15L;
         value = Long.rotateLeft(value, 27);
+
         value ^= z * 0xC2B2AE3D27D4EB4FL;
 
         value ^= value >>> 30;
@@ -173,6 +301,12 @@ public final class MountainTerrainGenerator {
         return value * value * (3.0 - 2.0 * value);
     }
 
+    private static double smoothStep(double value) {
+        double t = clamp(value, 0.0, 1.0);
+
+        return t * t * (3.0 - 2.0 * t);
+    }
+
     private static double interpolate(
             double a,
             double b,
@@ -186,6 +320,9 @@ public final class MountainTerrainGenerator {
             double minimum,
             double maximum
     ) {
-        return Math.max(minimum, Math.min(maximum, value));
+        return Math.max(
+                minimum,
+                Math.min(maximum, value)
+        );
     }
 }

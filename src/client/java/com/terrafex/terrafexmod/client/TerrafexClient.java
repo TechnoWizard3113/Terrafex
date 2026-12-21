@@ -6,6 +6,6 @@ public final class TerrafexClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		TerrafexPresetEditor.register();
+
 	}
 }

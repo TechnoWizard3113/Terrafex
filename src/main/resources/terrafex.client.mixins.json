@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "package": "com.terrafex.terrafexmod.mixin.client",
+  "client": [
+    "WorldCreationUiStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

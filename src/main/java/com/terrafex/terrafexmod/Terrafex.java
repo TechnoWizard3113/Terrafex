@@ -21,7 +21,7 @@ public class Terrafex implements ModInitializer {
 		// However, some things (like resources) may still be uninitialized.
 		// Proceed with mild caution.
 
-		LOGGER.info("Hello Fabric world!");
+		LOGGER.info("Terrafex has been initialized.");
 	}
 
 	public static Identifier id(String path) {

@@ -42,6 +42,10 @@ public final class TerrafexGenerationPipeline {
 
     private final BiomeGenerator biomeGenerator;
 
+    public double riverDepthAt(int blockX, int blockZ) {
+        return riverGenerator.riverDepthAt(blockX, blockZ);
+    }
+
     public TerrafexGenerationPipeline(
             WorldConfig config,
             List<GeographicRegion> continents,

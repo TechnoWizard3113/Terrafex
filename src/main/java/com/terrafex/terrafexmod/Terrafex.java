@@ -1,7 +1,7 @@
 package com.terrafex.terrafexmod;
 
 import net.fabricmc.api.ModInitializer;
-
+import com.terrafex.terrafexmod.worldgen.TerrafexChunkGenerators;
 import net.minecraft.resources.Identifier;
 
 import org.slf4j.Logger;
@@ -17,9 +17,7 @@ public class Terrafex implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		// This code runs as soon as Minecraft is in a mod-load-ready state.
-		// However, some things (like resources) may still be uninitialized.
-		// Proceed with mild caution.
+		TerrafexChunkGenerators.register();
 
 		LOGGER.info("Terrafex has been initialized.");
 	}

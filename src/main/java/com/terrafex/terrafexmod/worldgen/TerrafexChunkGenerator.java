@@ -185,6 +185,9 @@ public final class TerrafexChunkGenerator extends ChunkGenerator {
         int minY = chunk.getMinY();
         int maxY = chunk.getMaxY();
 
+        TerrafexCaveGenerator caveGenerator =
+                new TerrafexCaveGenerator(randomState.seed());
+
         for (int localX = 0; localX < 16; localX++) {
             for (int localZ = 0; localZ < 16; localZ++) {
 
@@ -255,18 +258,35 @@ public final class TerrafexChunkGenerator extends ChunkGenerator {
                     vanillaSurface = minY - 1;
                 }
 
-                // Raise the terrain where Terrafex is higher.
+// Add terrain above the original vanilla surface.
+// Carve deterministic cave passages into the additional stone.
+                boolean cavesAllowed =
+                        biome != BiomeType.OCEAN
+                                && !hasInlandWater
+                                && !isRiver;
+
                 for (
                         int y = Math.max(minY, vanillaSurface + 1);
                         y < targetHeight - 3;
                         y++
                 ) {
+                    boolean carve = cavesAllowed
+                            && caveGenerator.shouldCarve(
+                            worldX,
+                            y,
+                            worldZ,
+                            targetHeight,
+                            minY
+                    );
+
                     setBlock(
                             chunk,
                             worldX,
                             y,
                             worldZ,
-                            Blocks.STONE.defaultBlockState()
+                            carve
+                                    ? Blocks.AIR.defaultBlockState()
+                                    : Blocks.STONE.defaultBlockState()
                     );
                 }
 

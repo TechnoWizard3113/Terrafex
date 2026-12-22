@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class BiomeGeneratorTest {
 
+    private final BiomeClassifier classifier = new BiomeClassifier();
+
     private WorldConfig createConfig(
             double forest,
             double desert,
@@ -182,7 +184,7 @@ class BiomeGeneratorTest {
                 generator.biomeAt(
                         1000,
                         2000,
-                        200,
+                        170,
                         climate(10.0, 800.0)
                 )
         );
@@ -202,6 +204,17 @@ class BiomeGeneratorTest {
                         2000,
                         100,
                         null
+                )
+        );
+    }
+
+    @Test
+    void highMountainsBecomeSnowyEvenInWarmClimate() {
+        assertEquals(
+                BiomeType.SNOWY_MOUNTAINS,
+                classifier.classify(
+                        climate(20.0, 800.0),
+                        210
                 )
         );
     }

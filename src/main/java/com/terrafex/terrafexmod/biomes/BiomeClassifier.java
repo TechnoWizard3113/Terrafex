@@ -5,7 +5,10 @@ import com.terrafex.terrafexmod.climate.ClimateData;
 public final class BiomeClassifier {
 
     private static final int SEA_LEVEL = 63;
+
     private static final int MOUNTAIN_HEIGHT_THRESHOLD = 160;
+
+    private static final int DEFAULT_SNOW_LINE = 190;
 
     public BiomeType classify(
             ClimateData climate,
@@ -23,12 +26,11 @@ public final class BiomeClassifier {
         double precipitation =
                 climate.annualPrecipitationMm();
 
-        if (surfaceHeight >= MOUNTAIN_HEIGHT_THRESHOLD) {
-            if (temperature <= 0.0) {
-                return BiomeType.SNOWY_MOUNTAINS;
-            }
-
-            return BiomeType.MOUNTAINS;
+        if (isMountainous(surfaceHeight)) {
+            return classifyMountain(
+                    temperature,
+                    surfaceHeight
+            );
         }
 
         if (temperature <= 0.0) {
@@ -98,20 +100,45 @@ public final class BiomeClassifier {
         double temperature =
                 climate.meanAnnualTemperatureCelsius();
 
-        if (surfaceHeight >= MOUNTAIN_HEIGHT_THRESHOLD) {
-            if (temperature <= 0.0) {
-                return BiomeType.SNOWY_MOUNTAINS;
-            }
-
-            return BiomeType.MOUNTAINS;
+        if (isMountainous(surfaceHeight)) {
+            return classifyMountain(
+                    temperature,
+                    surfaceHeight
+            );
         }
 
         return switch (family) {
-            case FOREST -> classifyForest(temperature, climate);
+            case FOREST -> classifyForest(
+                    temperature,
+                    climate
+            );
+
             case DESERT -> BiomeType.DESERT;
-            case GRASSLAND -> classifyGrassland(temperature);
+
+            case GRASSLAND -> classifyGrassland(
+                    temperature
+            );
+
             case TUNDRA -> BiomeType.TUNDRA;
         };
+    }
+
+    private BiomeType classifyMountain(
+            double temperature,
+            int surfaceHeight
+    ) {
+        if (
+                surfaceHeight >= DEFAULT_SNOW_LINE
+                        || temperature <= 0.0
+        ) {
+            return BiomeType.SNOWY_MOUNTAINS;
+        }
+
+        return BiomeType.MOUNTAINS;
+    }
+
+    private boolean isMountainous(int surfaceHeight) {
+        return surfaceHeight >= MOUNTAIN_HEIGHT_THRESHOLD;
     }
 
     private BiomeType classifyForest(
